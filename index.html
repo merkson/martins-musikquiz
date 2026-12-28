@@ -1,336 +1,73 @@
-<!DOCTYPE html>
-<html lang="sv">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+  clearTimeout(stopTimer);
 
-<title>Martins Musikquiz</title>
+  try {
+    if (player) await player.pause();
+  } catch (error) {
+    status("Kunde inte pausa: " + error.message);
+    return;
+  }
 
-<style>
-body {
-    font-family: Arial, sans-serif;
-    background: #101827;
-    color: white;
-    text-align: center;
-    margin: 0;
-    padding: 20px;
-}
+  current++;
 
-.container {
-    max-width: 650px;
-    margin: auto;
-    background: #1e293b;
-    padding: 25px;
-    border-radius: 18px;
-}
-
-h1 {
-    color: #38bdf8;
-}
-
-button {
-    background: #22c55e;
-    color: #08120b;
-    border: none;
-    padding: 15px 25px;
-    margin: 10px;
-    border-radius: 10px;
-    font-size: 18px;
-    cursor: pointer;
-}
-
-button:hover {
-    background: #16a34a;
-}
-
-input {
-    padding: 10px;
-    font-size: 18px;
-    width: 90px;
-}
-
-.question {
-    background: #334155;
-    padding: 20px;
-    border-radius: 12px;
-    margin-top: 20px;
-}
-
-.answer {
-    background: #14532d;
-    padding: 15px;
-    margin: 10px;
-    border-radius: 10px;
-    text-align: left;
-}
-
-label {
-    display: inline-block;
-    margin: 8px;
-}
-
-.hidden {
-    display: none;
-}
-</style>
-</head>
-
-<body>
-
-<div class="container">
-
-<h1>🎵 MARTINS MUSIKQUIZ 🎵</h1>
-
-<div id="setup">
-
-<h2>Inställningar</h2>
-
-<p>Hur många låtar vill du spela?</p>
-
-<input type="number" id="antal" value="20" min="1" max="50">
-
-<h3>Välj årtionden</h3>
-
-<label><input type="checkbox" class="decade" value="1970" checked>70-tal</label>
-<label><input type="checkbox" class="decade" value="1980" checked>80-tal</label>
-<label><input type="checkbox" class="decade" value="1990" checked>90-tal</label>
-<label><input type="checkbox" class="decade" value="2000" checked>2000-tal</label>
-<label><input type="checkbox" class="decade" value="2010" checked>2010-tal</label>
-<label><input type="checkbox" class="decade" value="2020" checked>2020-tal</label>
-
-<p>80 % kända hits och 20 % svårare låtar.</p>
-
-<button onclick="startQuiz()">🎤 STARTA QUIZ</button>
-
-<p id="error"></p>
-
-</div>
-
-<div id="game" class="hidden">
-
-<h2 id="progress"></h2>
-
-<div class="question">
-
-<h2>🎶 Musikfråga</h2>
-
-<p id="questions"></p>
-
-<p>✍️ Skriv svaren på papper.</p>
-
-<p>Musikspelare kopplas in i nästa version.</p>
-
-</div>
-
-<button onclick="nextQuestion()">➡️ NÄSTA FRÅGA</button>
-
-</div>
-
-<div id="finish" class="hidden">
-
-<h2>🏆 Quizet är klart!</h2>
-
-<p id="totalPoints"></p>
-
-<button onclick="showAnswers()">🔓 VISA FACIT</button>
-
-</div>
-
-<div id="answers" class="hidden">
-
-<h2>🎯 FACIT</h2>
-
-<div id="answerList"></div>
-
-<button onclick="location.reload()">🔄 NYTT QUIZ</button>
-
-</div>
-
-</div>
-
-<script>
-
-// Demonstrationsbank. Byt senare mot en större musikbank.
-// Årtalen avser här valda inspelningars ursprungliga utgivningsår.
-
-const songs = [
- {artist:"ABBA",title:"Dancing Queen",year:1976,hard:false},
- {artist:"Queen",title:"Bohemian Rhapsody",year:1975,hard:false},
- {artist:"David Bowie",title:"Heroes",year:1977,hard:true},
- {artist:"Michael Jackson",title:"Billie Jean",year:1983,hard:false},
- {artist:"a-ha",title:"Take On Me",year:1985,hard:false},
- {artist:"Europe",title:"The Final Countdown",year:1986,hard:false},
- {artist:"Madonna",title:"Like a Prayer",year:1989,hard:false},
- {artist:"Toto",title:"Africa",year:1982,hard:false},
- {artist:"Alphaville",title:"Forever Young",year:1984,hard:true},
- {artist:"Roxette",title:"The Look",year:1989,hard:false},
- {artist:"Nirvana",title:"Smells Like Teen Spirit",year:1991,hard:false},
- {artist:"Ace of Base",title:"The Sign",year:1993,hard:false},
- {artist:"Oasis",title:"Wonderwall",year:1995,hard:false},
- {artist:"Spice Girls",title:"Wannabe",year:1996,hard:false},
- {artist:"The Cranberries",title:"Zombie",year:1994,hard:true},
- {artist:"Britney Spears",title:"...Baby One More Time",year:1998,hard:false},
- {artist:"OutKast",title:"Hey Ya!",year:2003,hard:false},
- {artist:"Coldplay",title:"Viva la Vida",year:2008,hard:false},
- {artist:"Lady Gaga",title:"Poker Face",year:2008,hard:false},
- {artist:"Robyn",title:"Dancing On My Own",year:2010,hard:false},
- {artist:"Avicii",title:"Wake Me Up",year:2013,hard:false},
- {artist:"Daft Punk",title:"Get Lucky",year:2013,hard:false},
- {artist:"The Weeknd",title:"Blinding Lights",year:2019,hard:false},
- {artist:"Dua Lipa",title:"Levitating",year:2020,hard:false},
- {artist:"Loreen",title:"Tattoo",year:2023,hard:false}
-];
-
-let quiz = [];
-let current = 0;
-
-function shuffle(array) {
-    const copy = [...array];
-
-    for (let i = copy.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-
-    return copy;
-}
-
-function startQuiz() {
-
-    const amount = Number(document.getElementById("antal").value);
-
-    const decades = [...document.querySelectorAll(".decade:checked")]
-        .map(x => Number(x.value));
-
-    const error = document.getElementById("error");
-    error.textContent = "";
-
-    if (!Number.isInteger(amount) || amount < 1 || amount > 50) {
-        error.textContent = "Välj mellan 1 och 50 låtar.";
-        return;
-    }
-
-    if (decades.length === 0) {
-        error.textContent = "Välj minst ett årtionde.";
-        return;
-    }
-
-    const available = songs.filter(song =>
-        decades.includes(Math.floor(song.year / 10) * 10)
-    );
-
-    const hard = shuffle(available.filter(song => song.hard));
-    const easy = shuffle(available.filter(song => !song.hard));
-
-    const hardCount = Math.round(amount * 0.2);
-    const easyCount = amount - hardCount;
-
-    if (hard.length < hardCount || easy.length < easyCount) {
-        error.textContent =
-            "Det finns inte tillräckligt många låtar i demonstrationsbanken " +
-            "för den valda kombinationen. Välj färre låtar eller fler årtionden.";
-        return;
-    }
-
-    const selected = shuffle([
-        ...easy.slice(0, easyCount),
-        ...hard.slice(0, hardCount)
-    ]);
-
-    quiz = selected.map(song => {
-
-        const types = ["artist", "title", "year"];
-
-        const count = Math.floor(Math.random() * 3) + 1;
-
-        const questions = shuffle(types).slice(0, count);
-
-        return {...song, questions};
-
-    });
-
-    current = 0;
-
-    document.getElementById("setup").classList.add("hidden");
-    document.getElementById("game").classList.remove("hidden");
-
+  if (current < quiz.length) {
     showQuestion();
-}
-
-function showQuestion() {
-
-    const song = quiz[current];
-
-    document.getElementById("progress").textContent =
-        "Fråga " + (current + 1) + " av " + quiz.length;
-
-    const labels = {
-        artist:"Vilken artist eller grupp hör vi?",
-        title:"Vad heter låten?",
-        year:"Vilket år släpptes låten?"
-    };
-
-    document.getElementById("questions").innerHTML =
-        song.questions.map(q => labels[q]).join("<br><br>");
-}
-
-function nextQuestion() {
-
-    current++;
-
-    if (current < quiz.length) {
-        showQuestion();
-    } else {
-        finishQuiz();
-    }
+    status("Redo för nästa låt.");
+  } else {
+    finishQuiz();
+  }
 }
 
 function finishQuiz() {
+  $("game").classList.add("hidden");
+  $("finish").classList.remove("hidden");
 
-    document.getElementById("game").classList.add("hidden");
-    document.getElementById("finish").classList.remove("hidden");
+  const points = quiz.reduce(
+    (sum, song) => sum + song.questions.length, 0
+  );
 
-    const points = quiz.reduce(
-        (sum, song) => sum + song.questions.length, 0
-    );
-
-    document.getElementById("totalPoints").textContent =
-        "Maximal poäng: " + points;
+  $("totalPoints").textContent =
+    "Maximal poäng: " + points;
 }
 
 function showAnswers() {
+  $("finish").classList.add("hidden");
+  $("answers").classList.remove("hidden");
 
-    document.getElementById("finish").classList.add("hidden");
-    document.getElementById("answers").classList.remove("hidden");
+  const list = $("answerList");
+  list.replaceChildren();
 
-    const list = document.getElementById("answerList");
-    list.innerHTML = "";
+  quiz.forEach((song, index) => {
+    const div = document.createElement("div");
+    div.className = "answer";
 
-    quiz.forEach((song, index) => {
+    const heading = document.createElement("h3");
+    heading.textContent = "Fråga " + (index + 1);
+    div.appendChild(heading);
 
-        const div = document.createElement("div");
-        div.className = "answer";
+    const values = {
+      artist: "Artist: " + song.artist,
+      title: "Låt: " + song.title,
+      year: "År: " + song.year
+    };
 
-        const heading = document.createElement("h3");
-        heading.textContent = "Fråga " + (index + 1);
-        div.appendChild(heading);
-
-        const values = {
-            artist: "Artist: " + song.artist,
-            title: "Låt: " + song.title,
-            year: "År: " + song.year
-        };
-
-        song.questions.forEach(q => {
-            const p = document.createElement("p");
-            p.textContent = values[q];
-            div.appendChild(p);
-        });
-
-        list.appendChild(div);
+    song.questions.forEach(q => {
+      const p = document.createElement("p");
+      p.textContent = values[q];
+      div.appendChild(p);
     });
+
+    list.appendChild(div);
+  });
 }
 
+$("loginBtn").onclick = login;
+$("startBtn").onclick = startQuiz;
+$("playBtn").onclick = playSong;
+$("pauseBtn").onclick = pauseSong;
+$("nextBtn").onclick = nextQuestion;
+$("answersBtn").onclick = showAnswers;
+
+initializeSpotify();
 </script>
 
 </body>
