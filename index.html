@@ -1,74 +1,34 @@
-  clearTimeout(stopTimer);
-
-  try {
-    if (player) await player.pause();
-  } catch (error) {
-    status("Kunde inte pausa: " + error.message);
-    return;
-  }
-
-  current++;
-
-  if (current < quiz.length) {
-    showQuestion();
-    status("Redo för nästa låt.");
-  } else {
-    finishQuiz();
-  }
-}
-
-function finishQuiz() {
-  $("game").classList.add("hidden");
-  $("finish").classList.remove("hidden");
-
-  const points = quiz.reduce(
-    (sum, song) => sum + song.questions.length, 0
-  );
-
-  $("totalPoints").textContent =
-    "Maximal poäng: " + points;
-}
-
-function showAnswers() {
-  $("finish").classList.add("hidden");
-  $("answers").classList.remove("hidden");
-
-  const list = $("answerList");
-  list.replaceChildren();
-
-  quiz.forEach((song, index) => {
-    const div = document.createElement("div");
-    div.className = "answer";
-
-    const heading = document.createElement("h3");
-    heading.textContent = "Fråga " + (index + 1);
-    div.appendChild(heading);
-
-    const values = {
-      artist: "Artist: " + song.artist,
-      title: "Låt: " + song.title,
-      year: "År: " + song.year
-    };
-
-    song.questions.forEach(q => {
-      const p = document.createElement("p");
-      p.textContent = values[q];
-      div.appendChild(p);
-    });
-
-    list.appendChild(div);
-  });
-}
-
-$("loginBtn").onclick = login;
-$("startBtn").onclick = startQuiz;
-$("playBtn").onclick = playSong;
-$("pauseBtn").onclick = pauseSong;
-$("nextBtn").onclick = nextQuestion;
-$("answersBtn").onclick = showAnswers;
-
-initializeSpotify();
-</script>
-
-</body>
-</html>
+<!DOCTYPE html>
+<html lang="sv"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Martins Musikquiz</title>
+<style>*{box-sizing:border-box}body{background:#101827;color:white;font:17px Arial,sans-serif;text-align:center;margin:0;padding:18px}.box{max-width:650px;margin:auto;background:#1e293b;border-radius:18px;padding:22px}h1{color:#38bdf8}button{background:#1db954;color:white;border:0;border-radius:10px;padding:14px 18px;margin:8px;cursor:pointer;font-size:17px}button:disabled{opacity:.45}input[type=number]{width:90px;padding:10px;font-size:18px}label{display:inline-block;padding:8px}.card{background:#334155;padding:20px;border-radius:12px;margin:15px 0}.answer{background:#14532d;padding:12px;margin:10px 0;border-radius:10px;text-align:left}.hidden{display:none}#status,#error{color:#facc15;overflow-wrap:anywhere}a{color:#7dd3fc}</style></head><body><main class="box"><h1>🎵 MARTINS MUSIKQUIZ</h1><p>70-tal till idag, mest 80- och 90-tal</p><button id="login">Logga in med Spotify</button><p id="status">Inte ansluten</p>
+<section id="setup"><h2>Inställningar</h2><label>Antal låtar <input type="number" id="amount" min="1" max="50" value="5"></label><h3>Välj årtionden</h3><div id="decades"><label><input type="checkbox" value="1970" checked>70-tal</label><label><input type="checkbox" value="1980" checked>80-tal</label><label><input type="checkbox" value="1990" checked>90-tal</label><label><input type="checkbox" value="2000" checked>2000-tal</label><label><input type="checkbox" value="2010" checked>2010-tal</label><label><input type="checkbox" value="2020" checked>2020-tal</label></div><p>80 % kända, 20 % svårare</p><button id="start" disabled>Starta quiz</button><p id="error"></p></section>
+<section id="game" class="hidden"><h2 id="progress"></h2><div class="card"><h2>Musikfråga</h2><div id="questions"></div><p>Skriv svaren på papper.</p></div><button id="play">▶ Spela 20 sekunder</button><button id="pause">⏸ Pausa</button><div id="track"></div><button id="next">Nästa låt ➡</button></section><section id="finish" class="hidden"><h2>Quizet är klart!</h2><p id="points"></p><button id="reveal">Visa facit</button></section><section id="results" class="hidden"><h2>Facit</h2><div id="answers"></div><button onclick="location.reload()">Nytt quiz</button></section><p>Uppspelning via Spotify Premium</p></main>
+<script src="https://sdk.scdn.co/spotify-player.js"></script><script>
+'use strict';
+const CLIENT_ID='a1b891a26f4a4aa1a56a499cea794b88';
+const REDIRECT_URI='https://merkson.github.io/martins-musikquiz/';
+const SCOPES='streaming user-read-email user-read-private user-read-playback-state user-modify-playback-state';
+const $=id=>document.getElementById(id);
+let token=null,player=null,deviceId=null,timer=null,quiz=[],current=0;
+function status(s){$('status').textContent=s}
+function randomString(n){const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';const b=crypto.getRandomValues(new Uint8Array(n));return Array.from(b,x=>alphabet[x%alphabet.length]).join('')}
+function base64url(b){return btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'')}
+async function login(){const verifier=randomString(64),state=randomString(32);sessionStorage.setItem('verifier',verifier);sessionStorage.setItem('state',state);const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));const params=new URLSearchParams({client_id:CLIENT_ID,response_type:'code',redirect_uri:REDIRECT_URI,code_challenge_method:'S256',code_challenge:base64url(new Uint8Array(digest)),state,scope:SCOPES});location.href='https://accounts.spotify.com/authorize?'+params}
+async function exchange(code){const verifier=sessionStorage.getItem('verifier');if(!verifier)throw Error('Inloggningssession saknas');const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:CLIENT_ID,grant_type:'authorization_code',code,redirect_uri:REDIRECT_URI,code_verifier:verifier})});const d=await r.json();if(!r.ok)throw Error(d.error_description||d.error);sessionStorage.removeItem('verifier');sessionStorage.removeItem('state');return d.access_token}
+async function api(url,options={}){const r=await fetch(url,{...options,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json',...(options.headers||{})}});if(!r.ok)throw Error('Spotify API '+r.status+': '+await r.text());return r.status===204?null:r.json()}
+async function connect(){if(!window.Spotify){window.onSpotifyWebPlaybackSDKReady=connect;return}player=new Spotify.Player({name:'Martins Musikquiz',getOAuthToken:cb=>cb(token),volume:.5});player.addListener('ready',({device_id})=>{deviceId=device_id;$('start').disabled=false;status('Spotify anslutet!')});player.addListener('not_ready',()=>{deviceId=null;$('start').disabled=true;status('Spelaren är inte tillgänglig')});for(const name of ['initialization_error','authentication_error','account_error','playback_error'])player.addListener(name,({message})=>status(name+': '+message));player.addListener('player_state_changed',state=>{if(!state||$('game').classList.contains('hidden'))return;const t=state.track_window.current_track;if(!t)return;const box=$('track');box.replaceChildren();const p=document.createElement('p');p.textContent=t.name+' - '+t.artists.map(a=>a.name).join(', ');const a=document.createElement('a');a.href='https://open.spotify.com/track/'+t.id;a.target='_blank';a.rel='noopener noreferrer';a.textContent='Visa låten på Spotify';box.append(p,a)});if(!await player.connect())status('Kunde inte ansluta spelaren')}
+async function init(){const p=new URLSearchParams(location.search);if(p.has('error')){status('Spotify nekade inloggning: '+p.get('error'));history.replaceState({},'',REDIRECT_URI);return}if(!p.has('code'))return;if(!sessionStorage.getItem('state')||p.get('state')!==sessionStorage.getItem('state')){status('Felaktig säkerhetskod');history.replaceState({},'',REDIRECT_URI);return}try{status('Loggar in...');token=await exchange(p.get('code'));history.replaceState({},'',REDIRECT_URI);$('login').disabled=true;await connect()}catch(e){status('Fel: '+e.message)}}
+const songs=[
+['ABBA','Dancing Queen',1976,0],['Queen','Bohemian Rhapsody',1975,0],['David Bowie','Heroes',1977,1],['Michael Jackson','Billie Jean',1983,0],['a-ha','Take On Me',1985,0],['Europe','The Final Countdown',1986,0],['Madonna','Like a Prayer',1989,0],['Toto','Africa',1982,0],['Alphaville','Forever Young',1984,1],['Roxette','The Look',1989,0],['Nirvana','Smells Like Teen Spirit',1991,0],['Ace of Base','The Sign',1993,0],['Oasis','Wonderwall',1995,0],['Spice Girls','Wannabe',1996,0],['The Cranberries','Zombie',1994,1],['Britney Spears','...Baby One More Time',1998,0],['OutKast','Hey Ya!',2003,0],['Coldplay','Viva la Vida',2008,0],['Lady Gaga','Poker Face',2008,0],['Robyn','Dancing On My Own',2010,0],['Avicii','Wake Me Up',2013,0],['Daft Punk','Get Lucky',2013,0],['The Weeknd','Blinding Lights',2019,0],['Dua Lipa','Levitating',2020,0],['Loreen','Tattoo',2023,0]
+].map(([artist,title,year,hard])=>({artist,title,year,hard}));
+function shuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function start(){const n=Number($('amount').value),decades=[...document.querySelectorAll('#decades input:checked')].map(x=>Number(x.value));$('error').textContent='';if(!Number.isInteger(n)||n<1||n>50){$('error').textContent='Välj 1 till 50 låtar';return}if(!decades.length){$('error').textContent='Välj minst ett årtionde';return}const available=songs.filter(s=>decades.includes(Math.floor(s.year/10)*10));const hard=shuffle(available.filter(s=>s.hard)),easy=shuffle(available.filter(s=>!s.hard));const h=Math.round(n*.2);if(hard.length<h||easy.length<n-h){$('error').textContent='För få låtar i demonstrationsbanken. Välj färre låtar eller fler årtionden.';return}quiz=shuffle([...hard.slice(0,h),...easy.slice(0,n-h)]).map(s=>({...s,questions:shuffle(['artist','title','year']).slice(0,1+Math.floor(Math.random()*3))}));current=0;$('setup').classList.add('hidden');$('game').classList.remove('hidden');show()}
+function show(){const s=quiz[current];$('progress').textContent='Fråga '+(current+1)+' av '+quiz.length;const labels={artist:'Vilken artist eller grupp hör vi?',title:'Vad heter låten?',year:'Vilket år släpptes låten?'};$('questions').replaceChildren();for(const q of s.questions){const p=document.createElement('p');p.textContent=labels[q];$('questions').append(p)}$('track').replaceChildren()}
+function normalize(s){return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'')}
+async function findTrack(s){const query='track:'+s.title+' artist:'+s.artist;const d=await api('https://api.spotify.com/v1/search?'+new URLSearchParams({q:query,type:'track',limit:'10'}));const t=(d.tracks?.items||[]).find(t=>normalize(t.name)===normalize(s.title)&&t.artists.some(a=>normalize(a.name)===normalize(s.artist)));if(!t)throw Error('Ingen exakt Spotify-träff för '+s.artist+' - '+s.title);return t.uri}
+async function play(){if(!deviceId){status('Spotify är inte anslutet');return}clearTimeout(timer);$('play').disabled=true;try{status('Söker låt...');const uri=await findTrack(quiz[current]);await player.activateElement();await api('https://api.spotify.com/v1/me/player/play?device_id='+encodeURIComponent(deviceId),{method:'PUT',body:JSON.stringify({uris:[uri],position_ms:0})});status('Spelar i 20 sekunder');timer=setTimeout(pause,20000)}catch(e){status('Fel: '+e.message)}finally{$('play').disabled=false}}
+async function pause(){clearTimeout(timer);try{if(player)await player.pause();status('Musiken pausad')}catch(e){status('Pausfel: '+e.message)}}
+async function next(){clearTimeout(timer);try{if(player)await player.pause()}catch(e){status('Kunde inte pausa: '+e.message);return}current++;if(current<quiz.length){show();status('Redo för nästa låt')}else{$('game').classList.add('hidden');$('finish').classList.remove('hidden');$('points').textContent='Maxpoäng: '+quiz.reduce((n,s)=>n+s.questions.length,0)}}
+function reveal(){$('finish').classList.add('hidden');$('results').classList.remove('hidden');$('answers').replaceChildren();quiz.forEach((s,i)=>{const d=document.createElement('div');d.className='answer';const h=document.createElement('h3');h.textContent='Fråga '+(i+1);d.append(h);const labels={artist:'Artist: '+s.artist,title:'Låt: '+s.title,year:'År: '+s.year};s.questions.forEach(q=>{const p=document.createElement('p');p.textContent=labels[q];d.append(p)});$('answers').append(d)})}
+$('login').onclick=login;$('start').onclick=start;$('play').onclick=play;$('pause').onclick=pause;$('next').onclick=next;$('reveal').onclick=reveal;init();
+</script></body></html>
