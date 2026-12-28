@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Martins Musikquiz - Spotifytest</title>
+
+<style>
+body {
+    background: #101827;
+    color: white;
+    font-family: Arial, sans-serif;
+    text-align: center;
+    padding: 20px;
+}
+
+.container {
+    max-width: 500px;
+    margin: auto;
+    background: #1e293b;
+    padding: 25px;
+    border-radius: 18px;
+}
+
+h1 { color: #38bdf8; }
+
+button {
+    background: #1db954;
+    color: white;
+    border: none;
+    padding: 15px;
+    margin: 8px;
+    border-radius: 10px;
+    font-size: 17px;
+    cursor: pointer;
+}
+
+button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+#status {
+    margin-top: 20px;
+    color: #facc15;
+    overflow-wrap: anywhere;
+}
+
+#song {
+    margin: 20px 0;
+    line-height: 1.7;
+}
+
+a { color: #38bdf8; }
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>🎵 MARTINS MUSIKQUIZ</h1>
+<h2>Spotify uppspelningstest</h2>
+
+<button id="login">🔐 Logga in med Spotify</button>
+
+<br>
+
+<button id="play" disabled>▶ Spela testlåt</button>
+
+<button id="pause" disabled>⏸ Pausa</button>
+
+<div id="song"></div>
+
+<p id="status">Inte ansluten</p>
+
+<p>
+<a href="index.html">Tillbaka till musikquizet</a>
+</p>
+
+</div>
+
+<script src="https://sdk.scdn.co/spotify-player.js"></script>
+
+<script>
+const CLIENT_ID = "a1b891a26f4a4aa1a56a499cea794b88";
+
+const REDIRECT_URI =
+"https://merkson.github.io/martins-musikquiz/spotify-test.html";
+
+const SCOPES =
+"streaming user-read-email user-read-private " +
+"user-read-playback-state user-modify-playback-state";
+
+const TEST_TRACK = "spotify:track:3n3Ppam7vgaVa1iaRUc9Lp";
+
+let player;
+let deviceId;
+let token;
+let stopTimer;
+
+const statusBox = document.getElementById("status");
+const songBox = document.getElementById("song");
+const loginButton = document.getElementById("login");
+const playButton = document.getElementById("play");
+const pauseButton = document.getElementById("pause");
+
+function status(text) {
+    statusBox.textContent = text;
+}
+
+function randomString(length) {
+    const chars =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
+
+    const bytes = crypto.getRandomValues(
+        new Uint8Array(length)
+    );
+
+    return Array.from(bytes, b => chars[b % chars.length]).join("");
+}
+
+function base64url(bytes) {
+    return btoa(String.fromCharCode(...bytes))
+        .replace(/\+/g, "-")
+        .replace(/\//g, "_")
+        .replace(/=/g, "");
+}
+
+async function login() {
+    const verifier = randomString(64);
+    const state = randomString(32);
+
+    sessionStorage.setItem("verifier", verifier);
+    sessionStorage.setItem("oauth_state", state);
+
+    const digest = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(verifier)
+    );
+
+    const challenge = base64url(new Uint8Array(digest));
+
+    const params = new URLSearchParams({
+        client_id: CLIENT_ID,
+        response_type: "code",
+        redirect_uri: REDIRECT_URI,
+        code_challenge_method: "S256",
+        code_challenge: challenge,
+        state: state,
+        scope: SCOPES
+    });
+
+    window.location.href =
+        "https://accounts.spotify.com/authorize?" + params;
+}
+
+async function getToken(code) {
+    const verifier = sessionStorage.getItem("verifier");
+
+    if (!verifier) {
+        throw new Error("Inloggningssession saknas.");
+    }
+
+    const response = await fetch(
+        "https://accounts.spotify.com/api/token",
+        {
+            method: "POST",
+            headers: {
+                "Content-Type":
+                "application/x-www-form-urlencoded"
+            },
+            body: new URLSearchParams({
+                client_id: CLIENT_ID,
+                grant_type: "authorization_code",
+                code: code,
+                redirect_uri: REDIRECT_URI,
+                code_verifier: verifier
+            })
+        }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+        throw new Error(
+            data.error_description || data.error || "Tokenfel"
+        );
+    }
+
+    sessionStorage.removeItem("verifier");
+    sessionStorage.removeItem("oauth_state");
+
+    return data.access_token;
+}
+
+async function spotifyRequest(url, options = {}) {
+    const response = await fetch(url, {
+        ...options,
+        headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+            ...(options.headers || {})
+        }
+    });
+
+    if (!response.ok) {
+        const text = await response.text();
+        throw new Error(
+            "Spotify API " + response.status + ": " + text
+        );
+    }
+
+    return response;
+}
+
+async function startPlayer() {
+    if (!window.Spotify) {
+        status("Väntar på Spotify SDK...");
+        return;
+    }
+
+    player = new Spotify.Player({
+        name: "Martins Musikquiz Test",
+        getOAuthToken: callback => callback(token),
+        volume: 0.5
+    });
+
+    player.addListener("ready", ({device_id}) => {
+        deviceId = device_id;
+        playButton.disabled = false;
+        pauseButton.disabled = false;
+        status("✅ Spotify är anslutet!");
+    });
+
+    player.addListener("not_ready", () => {
+        deviceId = null;
+        playButton.disabled = true;
+        status("Spotify-spelaren är inte tillgänglig.");
+    });
+
+    player.addListener("initialization_error", ({message}) => {
+        status("Startfel: " + message);
+    });
+
+    player.addListener("authentication_error", ({message}) => {
+        status("Inloggningsfel: " + message);
+    });
+
+    player.addListener("account_error", ({message}) => {
+        status("Kontofel: " + message);
+    });
+
+    player.addListener("playback_error", ({message}) => {
+        status("Uppspelningsfel: " + message);
+    });
+
+    player.addListener("player_state_changed", state => {
+        if (!state) return;
+
+        const track = state.track_window.current_track;
+
+        if (track) {
+            songBox.innerHTML = "";
+
+            const title = document.createElement("strong");
+            title.textContent = track.name;
+
+            const artist = document.createElement("p");
+            artist.textContent =
+                track.artists.map(a => a.name).join(", ");
+
+            songBox.append(title, artist);
+
+            const link = document.createElement("a");
+            link.href =
+                "https://open.spotify.com/track/" + track.id;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = "Öppna låten på Spotify";
+
+            songBox.appendChild(link);
+        }
+
+        if (state.paused) {
+            clearTimeout(stopTimer);
+        }
+    });
+
+    const connected = await player.connect();
+
+    if (!connected) {
+        status("Kunde inte ansluta Spotify-spelaren.");
+    }
+}
+
+async function playSong() {
+    if (!deviceId) {
+        status("Spotify-spelaren är inte redo.");
+        return;
+    }
+
+    clearTimeout(stopTimer);
+
+    try {
+        status("Startar musik...");
+
+        await player.activateElement();
+
+        await spotifyRequest(
+            "https://api.spotify.com/v1/me/player/play?device_id=" +
+            encodeURIComponent(deviceId),
+            {
+                method: "PUT",
+                body: JSON.stringify({
+                    uris: [TEST_TRACK],
+                    position_ms: 0
+                })
+            }
+        );
+
+        status("🎶 Spelar musik i 20 sekunder");
+
+        stopTimer = setTimeout(pauseSong, 20000);
+
+    } catch (error) {
+        status("Fel: " + error.message);
+    }
+}
+
+async function pauseSong() {
+    clearTimeout(stopTimer);
+
+    try {
+        await player.pause();
+        status("⏸ Musiken är pausad");
+    } catch (error) {
+        status("Pausfel: " + error.message);
+    }
+}
+
+async function initialize() {
+    const params = new URLSearchParams(window.location.search);
+
+    if (params.has("error")) {
+        status("Spotify nekade inloggningen: " + params.get("error"));
+        history.replaceState({}, "", REDIRECT_URI);
+        return;
+    }
+
+    const code = params.get("code");
+
+    if (!code) return;
+
+    const expectedState = sessionStorage.getItem("oauth_state");
+
+    if (!expectedState || params.get("state") !== expectedState) {
+        status("Säkerhetskontrollen misslyckades. Logga in igen.");
+        history.replaceState({}, "", REDIRECT_URI);
+        return;
+    }
+
+    try {
+        status("Loggar in...");
+
+        token = await getToken(code);
+
+        history.replaceState({}, "", REDIRECT_URI);
+
+        loginButton.disabled = true;
+
+        status("Inloggad! Startar Spotify-spelaren...");
+
+        if (window.Spotify) {
+            await startPlayer();
+        } else {
+            window.onSpotifyWebPlaybackSDKReady = startPlayer;
+        }
+
+    } catch (error) {
+        status("Fel: " + error.message);
+    }
+}
+
+loginButton.onclick = login;
+playButton.onclick = playSong;
+pauseButton.onclick = pauseSong;
+
+initialize();
+</script>
+
+</body>
+</html>
