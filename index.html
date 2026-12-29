@@ -23,7 +23,49 @@ async function start(){if(!isHost)return msg('Endast värden kan starta');const 
 async function saveAnswer(index,value){const ref=doc(db,'rooms',roomId,'players',uid),fresh=await getDoc(ref),data=fresh.data()?.answers||{};if(Object.prototype.hasOwnProperty.call(data,String(index)))return msg('Ditt svar är redan låst');data[index]=value;await updateDoc(ref,{answers:data});if(room?.index===index)await render()}
 async function render(){const version=++renderVersion,q=room.questions[room.index],index=room.index;if(!q)return;$('progress').textContent='Fråga '+(index+1)+' av '+room.questions.length;$('question').textContent=q.text;$('options').replaceChildren();const snap=await getDoc(doc(db,'rooms',roomId,'players',uid));if(version!==renderVersion)return;const ans=snap.data()?.answers||{},locked=Object.prototype.hasOwnProperty.call(ans,String(index));if(q.kind==='music'){const selected={artist:null,title:null};for(const [field,label] of [['artist','Vilken artist hör vi?'],['title','Vad heter låten?']]){const box=document.createElement('div');box.className='sub';const h=document.createElement('h3');h.textContent=label;box.append(h);(field==='artist'?q.artistOptions:q.titleOptions).forEach((o,i)=>{const b=document.createElement('button');b.className='choice'+(ans[index]?.[field]===o?' chosen':'');b.textContent='ABCD'[i]+'. '+o;b.disabled=locked;b.onclick=()=>{selected[field]=o;for(const x of box.querySelectorAll('button'))x.classList.toggle('chosen',x===b)};box.append(b)});$('options').append(box)}if(!locked){const submit=document.createElement('button');submit.textContent='🔒 Lås båda svaren';submit.onclick=async()=>{if(!selected.artist||!selected.title)return msg('Välj både artist och låttitel');submit.disabled=true;try{await saveAnswer(index,{artist:selected.artist,title:selected.title})}catch(e){msg('Kunde inte spara: '+e.message);submit.disabled=false}};$('options').append(submit)}}else{q.options.forEach((o,i)=>{const b=document.createElement('button');b.className='choice'+(ans[index]===o?' chosen':'');b.textContent='ABCD'[i]+'. '+o;b.disabled=locked;b.onclick=async()=>{for(const x of $('options').querySelectorAll('button'))x.disabled=true;try{await saveAnswer(index,o)}catch(e){msg('Kunde inte spara: '+e.message);if(room?.index===index)await render()}};$('options').append(b)})}$('saved').textContent=locked?'Svar sparat och låst':'Välj svar'}
 async function next(){if(!isHost)return;clearTimeout(timer);if(player)try{await player.pause()}catch(e){}const i=room.index+1;await updateDoc(doc(db,'rooms',roomId),i>=room.questions.length?{status:'finished'}:{index:i})}
-async function finish(){const key=await getDoc(doc(db,'rooms',roomId,'private','key'));if(!key.exists())return;const correct=key.data().answers,players=await getDocs(collection(db,'rooms',roomId,'players'));const points=(a,c)=>c&&typeof c==='object'?(Number(a?.artist===c.artist)+Number(a?.title===c.title)):Number(a===c);const scores=players.docs.map(d=>({name:d.data().name,points:correct.reduce((n,c,i)=>n+points(d.data().answers?.[i],c),0)})).sort((a,b)=>b.points-a.points);$('scores').replaceChildren();for(const s of scores){const p=document.createElement('p');p.textContent=s.name+': '+s.points+' poäng';$('scores').append(p)}$('key').replaceChildren();room.questions.forEach((q,i)=>{const p=document.createElement('p');p.textContent=(i+1)+'. '+q.text+' Rätt: '+(q.kind==='music'?correct[i].artist+' / '+correct[i].title:correct[i]);$('key').append(p)})}
+async function finish(){
+  const keySnap=await getDoc(doc(db,'rooms',roomId,'private','key'));
+  if(!keySnap.exists())return;
+  const correct=keySnap.data().answers;
+  const players=await getDocs(collection(db,'rooms',roomId,'players'));
+  const mine=players.docs.find(d=>d.id===uid)?.data()?.answers||{};
+  const maxPoints=correct.reduce((total,c)=>total+(c&&typeof c==='object'&&'artist' in c&&'title' in c?2:1),0);
+  function scoreAnswer(answer,expected){
+    if(expected&&typeof expected==='object'&&'artist' in expected&&'title' in expected){
+      return Number(answer?.artist===expected.artist)+Number(answer?.title===expected.title);
+    }
+    return Number(answer===expected);
+  }
+  const scores=players.docs.map(d=>({
+    name:d.data().name,
+    points:correct.reduce((total,c,i)=>total+scoreAnswer(d.data().answers?.[String(i)],c),0)
+  })).sort((a,b)=>b.points-a.points);
+  $('scores').replaceChildren();
+  for(const s of scores){
+    const p=document.createElement('p');
+    p.textContent=s.name+': '+s.points+' av '+maxPoints+' poäng';
+    $('scores').append(p);
+  }
+  $('key').replaceChildren();
+  const line=(parent,text)=>{const p=document.createElement('p');p.textContent=text;parent.append(p)};
+  room.questions.forEach((q,i)=>{
+    const box=document.createElement('div');box.className='card';
+    const expected=correct[i],answer=mine[String(i)];
+    line(box,(i+1)+'. '+q.text);
+    if(q.kind==='music'&&expected&&typeof expected==='object'){
+      line(box,'Rätt artist: '+expected.artist);
+      line(box,'Du svarade (artist): '+(answer?.artist??'Inget svar')+(answer?.artist===expected.artist?' ✅':' ❌'));
+      line(box,'Rätt låt: '+expected.title);
+      line(box,'Du svarade (låt): '+(answer?.title??'Inget svar')+(answer?.title===expected.title?' ✅':' ❌'));
+      line(box,'Poäng: '+scoreAnswer(answer,expected)+' av 2');
+    }else{
+      line(box,'Rätt svar: '+expected);
+      line(box,'Du svarade: '+(typeof answer==='string'?answer:'Inget svar')+(answer===expected?' ✅':' ❌'));
+      line(box,'Poäng: '+scoreAnswer(answer,expected)+' av 1');
+    }
+    $('key').append(box);
+  });
+}
 function verifier(n){const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~',b=crypto.getRandomValues(new Uint8Array(n));return [...b].map(x=>chars[x%chars.length]).join('')}
 async function loginSpotify(){const v=verifier(64),state=verifier(32);sessionStorage.setItem('pkce',v);sessionStorage.setItem('oauthState',state);const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v));const challenge=btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:CLIENT_ID,response_type:'code',redirect_uri:REDIRECT,code_challenge_method:'S256',code_challenge:challenge,state,scope:'streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state'})}
 async function callback(){const p=new URLSearchParams(location.search);if(!p.has('code'))return;if(p.get('state')!==sessionStorage.getItem('oauthState'))throw Error('Felaktig Spotify-inloggning');const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:CLIENT_ID,grant_type:'authorization_code',code:p.get('code'),redirect_uri:REDIRECT,code_verifier:sessionStorage.getItem('pkce')})});const d=await r.json();if(!r.ok)throw Error(d.error_description||'Spotify-fel');token=d.access_token;history.replaceState({},'',REDIRECT);sessionStorage.removeItem('pkce');sessionStorage.removeItem('oauthState');if(window.spotifySDKReady)await connectSpotify();else window.startSpotifyPlayer=()=>connectSpotify().catch(e=>msg(e.message))}
