@@ -7,7 +7,14 @@ import {initializeApp} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase
 import {getAuth,signInAnonymously} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {getFirestore,doc,setDoc,getDoc,updateDoc,onSnapshot,collection,getDocs,writeBatch} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 // Ange dina egna Firebase-webbappvärden här.
-const firebaseConfig={apiKey:'FYLL_I',authDomain:'FYLL_I',projectId:'FYLL_I',appId:'FYLL_I'};
+const firebaseConfig = {
+  apiKey: "AIzaSyBH7axKKUnHp1vAwJhdFDCgC2XowMIN-J8",
+  authDomain: "martins-musikquiz.firebaseapp.com",
+  projectId: "martins-musikquiz",
+  storageBucket: "martins-musikquiz.firebasestorage.app",
+  messagingSenderId: "697607256569",
+  appId: "1:697607256569:web:3b857e2ec866e607c62528"
+};
 const CLIENT_ID='a1b891a26f4a4aa1a56a499cea794b88';
 const REDIRECT='https://merkson.github.io/martins-musikquiz/';
 const $=id=>document.getElementById(id),msg=s=>$('msg').textContent=s;
