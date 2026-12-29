@@ -30,4 +30,61 @@ async function callback(){const p=new URLSearchParams(location.search);if(!p.has
 async function connectSpotify(){if(!token||!window.Spotify||spotifyConnecting)return;spotifyConnecting=true;player=new window.Spotify.Player({name:'Martins Quiz Spelledare',getOAuthToken:cb=>cb(token),volume:.5});player.addListener('ready',({device_id})=>{deviceId=device_id;msg('Spotify anslutet')});player.addListener('authentication_error',({message})=>msg('Spotify: '+message));await player.connect()}
 async function play(){const q=room.questions[room.index];if(q?.kind!=='music')return msg('Ingen musik på denna fråga');if(!deviceId)return msg('Anslut Spotify först');clearTimeout(timer);try{await player.activateElement();if(loadedGroup===q.group)await player.resume();else{const r=await fetch('https://api.spotify.com/v1/me/player/play?device_id='+encodeURIComponent(deviceId),{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({uris:[q.uri],position_ms:0})});if(!r.ok)throw Error('Spotify '+r.status);loadedGroup=q.group}timer=setTimeout(()=>player.pause().catch(console.error),30000);msg('Spelar 30 sekunder')}catch(e){msg(e.message)}}
 $('create').onclick=()=>create().catch(e=>msg(e.message));$('join').onclick=()=>join().catch(e=>msg(e.message));$('start').onclick=()=>start().catch(e=>msg(e.message));$('next').onclick=()=>next().catch(e=>msg(e.message));$('spotifyLogin').onclick=()=>loginSpotify().catch(e=>msg(e.message));$('play').onclick=()=>play().catch(e=>msg(e.message));$('pause').onclick=()=>{clearTimeout(timer);player?.pause().catch(e=>msg(e.message))};$('leave').onclick=resetRoom;$('again').onclick=resetRoom;callback().then(init).catch(e=>msg('Fel: '+e.message));
-</script></body></html>
+</script><section id="mq-knowledge" style="margin:24px auto;padding:20px;max-width:760px;background:#142033;color:#fff;border-radius:16px;font-family:system-ui,sans-serif">
+  <h2>🧠 Frågequiz</h2>
+  <p id="mq-info">Laddar frågebanken...</p>
+  <label for="mq-category">Kategori: </label><select id="mq-category"><option value="all">Alla kategorier</option></select>
+  <label for="mq-count"> Antal frågor: </label><select id="mq-count"><option>10</option><option>20</option><option>30</option><option>50</option></select>
+  <button type="button" id="mq-start">Starta frågequiz</button>
+  <div id="mq-game" aria-live="polite"></div>
+</section>
+<script>
+(() => {
+  'use strict';
+  const FILE = './martins-quiz-1007-fragor.json';
+  const $ = id => document.getElementById(id);
+  const labels = {allmanbildning:'Allmänbildning',djur:'Djur',film:'Film',geografi:'Geografi',historia:'Historia',kultur:'Kultur',mat:'Mat och dryck',sport:'Sport',teknik:'Teknik',vetenskap:'Vetenskap'};
+  let bank = [], round = [], pos = 0, score = 0, locked = false;
+  function shuffle(a) { const b = [...a]; for (let i=b.length-1;i>0;i--) { const j=Math.floor(Math.random()*(i+1)); [b[i],b[j]]=[b[j],b[i]]; } return b; }
+  const info = $('mq-info'), game = $('mq-game'), category = $('mq-category');
+  async function load() {
+    try {
+      const r = await fetch(FILE, {cache:'no-store'});
+      if (!r.ok) throw new Error('HTTP '+r.status);
+      const json = await r.json();
+      if (!Array.isArray(json)) throw new Error('JSON-filen ska innehålla en lista.');
+      bank = json.filter(q => q && typeof q.question==='string' && Array.isArray(q.options) && q.options.length===4 && q.options.includes(q.correctAnswer));
+      [...new Set(bank.map(q=>q.category))].sort().forEach(c=>{const o=document.createElement('option');o.value=c;o.textContent=labels[c]||c;category.appendChild(o);});
+      info.textContent = bank.length + ' frågor inlästa. Välj kategori och starta!';
+      $('mq-start').disabled = !bank.length;
+    } catch(e) { info.textContent='Kunde inte läsa '+FILE+': '+e.message; $('mq-start').disabled=true; }
+  }
+  function start() {
+    const selected=category.value;
+    const pool=bank.filter(q=>selected==='all'||q.category===selected);
+    round=shuffle(pool).slice(0,Number($('mq-count').value));pos=0;score=0;
+    if (!round.length) {game.textContent='Inga frågor i vald kategori.';return;}
+    show();
+  }
+  function show() {
+    locked=false;game.replaceChildren();
+    if(pos>=round.length){const h=document.createElement('h3');h.textContent='Klart! Du fick '+score+' av '+round.length+' rätt.';game.appendChild(h);return;}
+    const q=round[pos], h=document.createElement('h3');h.textContent='Fråga '+(pos+1)+' av '+round.length+': '+q.question;game.appendChild(h);
+    const feedback=document.createElement('p');
+    shuffle(q.options).forEach(option=>{
+      const b=document.createElement('button');b.type='button';b.textContent=option;b.style.cssText='display:block;margin:8px 0;padding:10px;min-width:200px;cursor:pointer';
+      b.addEventListener('click',()=>{
+        if(locked)return;locked=true;
+        if(option===q.correctAnswer){score++;feedback.textContent='✅ Rätt svar!';}else{feedback.textContent='❌ Rätt svar: '+q.correctAnswer;}
+        [...game.querySelectorAll('button')].forEach(btn=>btn.disabled=true);
+        next.hidden=false;
+      });game.appendChild(b);
+    });
+    game.appendChild(feedback);
+    const next=document.createElement('button');next.type='button';next.textContent=pos===round.length-1?'Visa resultat':'Nästa fråga';next.hidden=true;
+    next.addEventListener('click',()=>{pos++;show();});game.appendChild(next);
+  }
+  $('mq-start').addEventListener('click',start);load();
+})();
+</script>
+</body></html>
