@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Martins Quiz – Frågebankstest</title>
+
+<style>
+body {
+  background: #101827;
+  color: white;
+  font-family: Arial, sans-serif;
+  max-width: 750px;
+  margin: auto;
+  padding: 25px;
+}
+
+h1 { color: #ffffff; }
+
+fieldset {
+  border: 1px solid #64748b;
+  border-radius: 10px;
+  margin-bottom: 20px;
+  padding: 15px;
+}
+
+label {
+  display: inline-block;
+  margin: 8px;
+}
+
+button, select {
+  background: #29415e;
+  color: white;
+  padding: 12px;
+  margin: 5px;
+  border: 1px solid #64748b;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+button:hover { background: #3b587a; }
+
+.answer {
+  display: block;
+  width: 100%;
+  text-align: left;
+}
+
+.correct { background: #167347 !important; }
+.wrong { background: #963c46 !important; }
+
+#status { color: #cbd5e1; }
+</style>
+</head>
+
+<body>
+
+<h1>🎯 Martins Quiz – Frågebankstest</h1>
+
+<p>Testa vår svenska frågebank med 100 frågor.</p>
+
+<fieldset>
+<legend>Välj kategorier</legend>
+<div id="categories"></div>
+</fieldset>
+
+<label>
+Antal frågor:
+<select id="count">
+<option>10</option>
+<option>20</option>
+<option>30</option>
+<option>50</option>
+</select>
+</label>
+
+<label>
+Svårighetsgrad:
+<select id="difficulty">
+<option value="all">Blandat</option>
+<option value="easy">Lätt</option>
+<option value="medium">Medel</option>
+<option value="hard">Svår</option>
+</select>
+</label>
+
+<p>
+<label>
+<input type="checkbox" id="verifiedOnly">
+Visa endast källverifierade frågor
+</label>
+</p>
+
+<button id="start">Starta quiz</button>
+
+<p id="status"></p>
+
+<div id="quiz"></div>
+
+<script>
+
+const DATA_FILE = "./martins-quiz-100-granskning.json";
+
+const categoryNames = {
+  geografi: "🌍 Geografi",
+  historia: "📜 Historia",
+  vetenskap: "🔬 Vetenskap",
+  djur: "🐾 Djur och natur",
+  film: "🎬 Film och TV",
+  sport: "⚽ Sport",
+  kultur: "🎨 Konst och kultur",
+  allmanbildning: "📚 Allmänbildning",
+  mat: "🍔 Mat och dryck",
+  teknik: "💻 Teknik"
+};
+
+let questions = [];
+let current = 0;
+let score = 0;
+
+const $ = id => document.getElementById(id);
+
+function shuffle(array) {
+  const result = [...array];
+
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+
+  return result;
+}
+
+function showCategories() {
+  const container = $("categories");
+  container.replaceChildren();
+
+  Object.entries(categoryNames).forEach(([id, name]) => {
+    const label = document.createElement("label");
+    const checkbox = document.createElement("input");
+
+    checkbox.type = "checkbox";
+    checkbox.value = id;
+    checkbox.checked = true;
+
+    label.append(checkbox, " " + name);
+    container.appendChild(label);
+  });
+}
+
+async function startQuiz() {
+  $("status").textContent = "Hämtar frågor...";
+  $("quiz").replaceChildren();
+
+  try {
+    const response = await fetch(DATA_FILE, {
+      cache: "no-store"
+    });
+
+    if (!response.ok) {
+      throw new Error("Kunde inte läsa JSON-filen.");
+    }
+
+    const allQuestions = await response.json();
+
+    if (!Array.isArray(allQuestions)) {
+      throw new Error("Felaktigt JSON-format.");
+    }
+
+    const selectedCategories = [
+      ...document.querySelectorAll(
+        '#categories input:checked'
+      )
+    ].map(input => input.value);
+
+    const difficulty = $("difficulty").value;
+    const verifiedOnly = $("verifiedOnly").checked;
+
+    let filtered = allQuestions.filter(q => {
+      const categoryOK =
+        selectedCategories.includes(q.category);
+
+      const difficultyOK =
+        difficulty === "all" ||
+        q.difficulty === difficulty;
+
+      const verifiedOK =
+        !verifiedOnly ||
+        q.reviewStatus ===
+        "verifierad mot angiven källa";
+
+      return categoryOK &&
+             difficultyOK &&
+             verifiedOK;
+    });
+
+    filtered = shuffle(filtered);
+
+    const requested = Number($("count").value);
+
+    questions = filtered.slice(0, requested);
+
+    if (questions.length === 0) {
+      $("status").textContent =
+        "Inga frågor matchar dina val.";
+      return;
+    }
+
+    current = 0;
+    score = 0;
+
+    $("status").textContent =
+      "Hittade " + questions.length + " frågor.";
+
+    $("start").hidden = true;
+
+    showQuestion();
+
+  } catch (error) {
+    $("status").textContent =
+      "Fel: " + error.message;
+  }
+}
+
+function showQuestion() {
+  const container = $("quiz");
+  container.replaceChildren();
+
+  if (current >= questions.length) {
+    showResult();
+    return;
+  }
+
+  const q = questions[current];
+
+  const heading = document.createElement("h2");
+  heading.textContent =
+    "Fråga " + (current + 1) +
+    " av " + questions.length;
+
+  const category = document.createElement("p");
+  category.textContent =
+    categoryNames[q.category] || q.category;
+
+  const question = document.createElement("h3");
+  question.textContent = q.question;
+
+  const review = document.createElement("p");
+  review.textContent =
+    "Granskning: " +
+    (q.reviewStatus || "Ej angiven");
+
+  container.append(
+    heading,
+    category,
+    question,
+    review
+  );
+
+  const answers = document.createElement("div");
+  container.appendChild(answers);
+
+  let answered = false;
+
+  q.options.forEach(option => {
+    const button = document.createElement("button");
+
+    button.className = "answer";
+    button.textContent = option;
+
+    button.onclick = () => {
+      if (answered) return;
+
+      answered = true;
+
+      if (option === q.correctAnswer) {
+        score++;
+      }
+
+      answers.querySelectorAll("button")
+        .forEach(btn => {
+          btn.disabled = true;
+
+          if (btn.textContent === q.correctAnswer) {
+            btn.classList.add("correct");
+          } else if (btn === button) {
+            btn.classList.add("wrong");
+          }
+        });
+
+      const next = document.createElement("button");
+
+      next.textContent =
+        current === questions.length - 1
+          ? "Visa resultat"
+          : "Nästa fråga";
+
+      next.onclick = () => {
+        current++;
+        showQuestion();
+      };
+
+      container.appendChild(next);
+    };
+
+    answers.appendChild(button);
+  });
+}
+
+function showResult() {
+  $("quiz").replaceChildren();
+
+  const heading = document.createElement("h2");
+
+  heading.textContent =
+    "🏆 Resultat: " +
+    score + " av " +
+    questions.length + " poäng!";
+
+  $("quiz").appendChild(heading);
+
+  $("start").hidden = false;
+  $("start").textContent = "Spela igen";
+}
+
+$("start").addEventListener("click", startQuiz);
+
+showCategories();
+
+</script>
+
+</body>
+</html>
