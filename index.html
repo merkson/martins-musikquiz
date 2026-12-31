@@ -123,18 +123,43 @@ async function loadQuestionBank(){
             found.set(t.id,t);
           }
         }
-        const pool=shuffle([...found.values()]);
-        if(pool.length<m+3)throw Error('För få låtar hittades. Välj fler musikkategorier eller försök igen.');
-        for(const t of pool.slice(0,m)){
-          const artist=t.artists[0].name,title=t.name;
-          const artists=shuffle([...new Set(pool.map(x=>x.artists[0].name).filter(x=>x!==artist))]).slice(0,3);
-          const titles=shuffle([...new Set(pool.map(x=>x.name).filter(x=>x!==title))]).slice(0,3);
-          if(artists.length<3||titles.length<3)throw Error('För få unika svarsalternativ');
-          questions.push({kind:'music',group:t.uri,uri:t.uri,text:'Vilken artist och vilken låt hör vi?',artistOptions:shuffle([artist,...artists]),titleOptions:shuffle([title,...titles])});
-          answers.push({artist,title});
+                  const pool=shuffle([...found.values()]);
+          // Välj i första hand låtar med olika huvudartister och titlar.
+          const chosen=[],chosenArtists=new Set(),chosenTitles=new Set();
+          const key=value=>value.trim().toLocaleLowerCase('sv');
+          for(const t of pool){
+            const artist=key(t.artists[0].name),title=key(t.name);
+            if(chosenArtists.has(artist)||chosenTitles.has(title))continue;
+            chosen.push(t);chosenArtists.add(artist);chosenTitles.add(title);
+            if(chosen.length===m)break;
+          }
+          if(chosen.length<m)throw Error('Spotify hittade för få låtar med olika artister och titlar. Välj fler musikkategorier eller försök igen.');
+          // Fördela felalternativen globalt så att de inte återkommer fråga efter fråga.
+          const usedArtists=new Set(chosenArtists),usedTitles=new Set(chosenTitles);
+          function distractors(field,correct,used){
+            const candidates=shuffle([...new Map(pool.map(t=>{
+              const value=field==='artist'?t.artists[0].name:t.name;
+              return [key(value),value];
+            })).entries()]).filter(([k])=>k!==key(correct));
+            const fresh=candidates.filter(([k])=>!used.has(k)).slice(0,3);
+            if(fresh.length<3)return null;
+            for(const [k] of fresh)used.add(k);
+            return fresh.map(([,value])=>value);
+          }
+          const prepared=[];
+          for(const t of chosen){
+            const artist=t.artists[0].name,title=t.name;
+            const artists=distractors('artist',artist,usedArtists);
+            const titles=distractors('title',title,usedTitles);
+            if(!artists||!titles)throw Error('För få olika artister eller låttitlar för unika svarsalternativ. Välj fler musikkategorier eller försök igen.');
+            prepared.push({t,artist,title,artists,titles});
+          }
+          for(const {t,artist,title,artists,titles} of prepared){
+            questions.push({kind:'music',group:t.uri,uri:t.uri,text:'Vilken artist och vilken låt hör vi?',artistOptions:shuffle([artist,...artists]),titleOptions:shuffle([title,...titles])});
+            answers.push({artist,title});
+          }
         }
-      }
-      if(g){
+        if(g){
         const bank=await loadQuestionBank();
         const eligible=bank.filter(q=>!chosenCategories.length||chosenCategories.includes(q.category));
         if(eligible.length<g)throw Error('För få frågor i valda kategorier: '+eligible.length);
