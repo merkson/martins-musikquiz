@@ -410,6 +410,7 @@ function printPrepared(quiz,answerMode){
     for(const id of ['decades','categories'])for(const input of $(id).querySelectorAll('input'))input.checked=(settings[id]||[]).includes(input.value);
     if(settings.musicN>0&&!spotifyReady()){$('musicHelp').classList.remove('hidden');}
   }
+  function clearCategorySelections(){for(const id of ['decades','categories'])$(id).querySelectorAll('input[type=checkbox]').forEach(input=>{input.checked=false;});}
   function savedCodes(){try{return JSON.parse(localStorage.getItem('martinsSavedCodes')||'[]')}catch(e){return []}}
   async function saveQuiz(){
     if(!isHost||room?.status!=='waiting')throw Error('Du måste vara quizvärd innan du sparar.');
@@ -423,7 +424,8 @@ function printPrepared(quiz,answerMode){
       const title=window.prompt('Ge quizet ett namn:','Mitt quiz')?.trim();
         if(!title)throw Error('Ange ett namn för quizet.');
         if(title.length>80)throw Error('Namnet får vara högst 80 tecken.');
-        const creator=$('name').value.trim()||'Quizvärd';
+        const creator=(room?.creatorName||$('name').value.trim()).trim();
+        if(!creator)throw Error('Skaparens namn saknas. Skapa ett nytt quiz med ditt namn.');
         const quiz=await makeQuiz(m,g),batch=writeBatch(db);
       batch.set(doc(db,'rooms',roomId,'private','key'),{answers:quiz.answers});
       batch.update(doc(db,'rooms',roomId),{questions:quiz.questions,prepared:true,settings,quizTitle:title,creatorName:creator});
@@ -507,11 +509,11 @@ $('deleteSaved').onclick=async()=>{
 $('selectSaved').onclick=async()=>{const id=$('savedList').value;if(!id)return;try{await claimSaved(id);$('savedPicker').close()}catch(e){msg(e.message)}};
 $('saveQuiz').onclick=()=>saveQuiz().catch(e=>msg(e.message));
   $('printQuiz').onclick=()=>{try{printSaved()}catch(e){msg(e.message)}};
-  $('newAfterSave').onclick=()=>{resetRoom();$('generalN').value=0;$('musicN').value=0;for(const id of ['decades','categories'])$(id).querySelectorAll('input').forEach(x=>x.checked=false);$('newAfterSave').classList.add('hidden');$('printQuiz').disabled=true;};
+  $('newAfterSave').onclick=()=>{resetRoom();$('generalN').value=0;$('musicN').value=0;clearCategorySelections();$('newAfterSave').classList.add('hidden');$('printQuiz').disabled=true;};
   $('openSaved').onclick=()=>openSaved().catch(e=>msg(e.message));
-function resetRoom(){lastRenderedQuestion='';unsubs.forEach(u=>u());unsubs=[];renderVersion++;resetPlayback();player?.pause().catch(()=>{});sessionStorage.removeItem('martinsRoom');roomId=null;room=null;isHost=false;loadedGroup='';for(const id of ['waiting','game','results','hostSetup','hostControls'])$(id).classList.add('hidden');$('lobby').classList.remove('hidden');$('code').value='';prefillInvite();$('options').replaceChildren();msg('Redo att skapa ett nytt quiz')}
+function resetRoom(){clearCategorySelections();lastRenderedQuestion='';unsubs.forEach(u=>u());unsubs=[];renderVersion++;resetPlayback();player?.pause().catch(()=>{});sessionStorage.removeItem('martinsRoom');roomId=null;room=null;isHost=false;loadedGroup='';for(const id of ['waiting','game','results','hostSetup','hostControls'])$(id).classList.add('hidden');$('lobby').classList.remove('hidden');$('code').value='';prefillInvite();$('options').replaceChildren();msg('Redo att skapa ett nytt quiz')}
 async function init(){const app=initializeApp(firebaseConfig);db=getFirestore(app);auth=getAuth(app);await signInAnonymously(auth);uid=auth.currentUser.uid;msg('Redo att spela');prefillInvite();const saved=sessionStorage.getItem('martinsRoom');if(saved){roomId=saved;const s=await getDoc(doc(db,'rooms',roomId));if(s.exists()&&(s.data().host===uid||(await getDoc(doc(db,'rooms',roomId,'players',uid))).exists())){listen();return}resetRoom()}}
-async function create(){$('musicN').value='0';$('generalN').value='0';updateMusicInput();if(!$('name').value.trim())return msg('Skriv ditt namn');roomId=rand(6);await setDoc(doc(db,'rooms',roomId),{host:uid,status:'waiting',index:0,questions:[],createdAt:Date.now(),mode:'together'});await enter()}
+async function create(){if(!$('name').value.trim())return msg('Skriv ditt namn');const creatorName=$('name').value.trim();clearCategorySelections();$('musicN').value='0';$('generalN').value='0';updateMusicInput();roomId=rand(6);await setDoc(doc(db,'rooms',roomId),{host:uid,status:'waiting',index:0,questions:[],createdAt:Date.now(),mode:'together',creatorName});await enter()}
 async function join(){if(!$('name').value.trim())return msg('Skriv ditt namn');roomId=$('code').value.trim().toUpperCase();if(!/^[A-HJ-NP-Z2-9]{6}$/.test(roomId))return msg('Ange en giltig quizkod');const s=await getDoc(doc(db,'rooms',roomId));if(!s.exists()||s.data().status!=='waiting')return msg('Quizet saknas eller har startat');await enter()}
 async function enter(){await setDoc(doc(db,'rooms',roomId,'players',uid),{name:$('name').value.trim(),joinedAt:Date.now(),answers:{}});sessionStorage.setItem('martinsRoom',roomId);listen();msg('Du är med i quizet')}
 function updateAnswerStatus(){
